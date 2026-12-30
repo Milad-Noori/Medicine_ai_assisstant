@@ -5,7 +5,16 @@ MIN_SIDE_FOR_OCR = 1200
 
 
 def preprocess_for_ocr(image: np.ndarray, binarize: bool = False) -> np.ndarray:
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    if image is None or image.size == 0:
+        raise ValueError("Invalid or empty image provided for preprocessing")
+    
+    if len(image.shape) == 3 and image.shape[2] == 3:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    elif len(image.shape) == 2:
+        gray = image.copy()
+    else:
+        raise ValueError(f"Unsupported image shape: {image.shape}")
+
     gray = _upscale_if_small(gray)
     gray = cv2.fastNlMeansDenoising(
         gray, None, h=10, templateWindowSize=7, searchWindowSize=21
@@ -13,6 +22,7 @@ def preprocess_for_ocr(image: np.ndarray, binarize: bool = False) -> np.ndarray:
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     gray = clahe.apply(gray)
     gray = _deskew(gray)
+    
     if binarize:
         gray = cv2.adaptiveThreshold(
             gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
@@ -33,17 +43,25 @@ def _upscale_if_small(gray: np.ndarray) -> np.ndarray:
 
 def _estimate_skew_angle(gray: np.ndarray) -> float:
     edges = cv2.Canny(gray, 50, 150)
+    if edges is None or edges.size == 0:
+        return 0.0
+    
     lines = cv2.HoughLinesP(
         edges, 1, np.pi / 180, threshold=100,
         minLineLength=gray.shape[1] // 4, maxLineGap=20,
     )
-    if lines is None:
+    if lines is None or len(lines) == 0:
         return 0.0
+        
     angles = []
-    for x1, y1, x2, y2 in lines[:, 0]:
+    for line in lines:
+        if len(line) == 0:
+            continue
+        x1, y1, x2, y2 = line[0]
         angle = np.degrees(np.arctan2(y2 - y1, x2 - x1))
         if abs(angle) <= 15:
             angles.append(angle)
+            
     if not angles:
         return 0.0
     return float(np.median(angles))
